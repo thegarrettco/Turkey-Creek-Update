@@ -1643,17 +1643,14 @@ function thirdFriday(y, m){
   const first = new Date(y, m, 1).getDay();
   return new Date(y, m, 1 + ((5 - first + 7) % 7) + 14);
 }
+/* The menu lists the web reports, from the first one (the Dec 18, 2026 issue) on, newest first. Until that
+   first one is live, it lists just the report on screen. Months stack from here as each report is approved. */
+const WEB_FIRST = "2026-12-18";
 function periods(){
-  const [fy, fm] = PROJECT.firstReport.split("-").map(Number);
-  const now = today(), list = [];
-  for (let y = fy, m = fm - 1; list.length < 600; m++) {
-    if (m > 11) { m = 0; y++; }
-    const d = thirdFriday(y, m), iso = isoOf(d);
-    const has = !!REPORTS[iso] && !isDraft(iso);
-    if (d > now && !REPORTS[iso]) break;   // future months appear only when a draft or scheduled report exists
-    list.push({ iso, date: d, has });
-  }
-  return list.reverse();
+  const day = iso => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+  let list = Object.keys(REPORTS).filter(iso => iso >= WEB_FIRST);
+  if (!list.length) list = [liveIso()].filter(Boolean);
+  return list.sort().reverse().map(iso => ({ iso, date: day(iso), has: !isDraft(iso) }));
 }
 /* A draft stays hidden until its issue date, then becomes the latest report by itself */
 const isDraft = iso => !!(REPORTS[iso] && REPORTS[iso].draft);
