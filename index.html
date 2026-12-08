@@ -1411,8 +1411,8 @@ const PROJECT = {
   mapsUrl: "https://www.google.com/maps/search/?api=1&query=35.8976315,-84.1374512",
   // The site pin, from the report's own map link
   site: { lat: 35.8976315, lng: -84.1374512 },
-  // Reports post on the third Friday of every month. The menu lists every
-  // third Friday from this month up to today, newest first.
+  // Reports post on the weekday closest to the 20th of every month (a Saturday 20th
+  // moves to Friday the 19th, a Sunday 20th to Monday the 21st).
   firstReport: "2026-11",
   // Same Worker as the EG Executive Dashboard. The newest photo group's latest
   // flight is used for the cover and the site photos.
@@ -1456,7 +1456,7 @@ const PROJECT = {
    ============================================================ */
 const REPORTS = {
   "2026-11-20": {
-    // Issued Nov 18, 2026 (the PDF report); filed under that month's third Friday
+    // Issued Nov 18, 2026 (the PDF report)
     issued: "2026-11-18",
     period: "October 2026",
     month: 23,
@@ -1624,7 +1624,7 @@ const issuedOf = iso => { const R = typeof REPORTS !== "undefined" && REPORTS[is
 const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fmtLong  = d => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 const fmtMonth = d => d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-/* Reports are named for the month they cover: the Dec 18 report is the November 2026 update */
+/* Reports are named for the month they cover: the Dec 21 report is the November 2026 update */
 const coversOf = iso => (REPORTS[iso] && REPORTS[iso].period) || fmtMonth(new Date(parseISO(iso).getFullYear(), parseISO(iso).getMonth() - 1, 1));
 const fmtShort = d => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const today = () => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
@@ -1637,13 +1637,13 @@ const miles = (a, b) => {
 };
 
 /* ============================================================
-   REPORT CALENDAR: a report on the third Friday of every month
+   REPORT CALENDAR: a report on the weekday closest to the 20th of every month
    ============================================================ */
-function thirdFriday(y, m){
-  const first = new Date(y, m, 1).getDay();
-  return new Date(y, m, 1 + ((5 - first + 7) % 7) + 14);
+function issueDay(y, m){
+  const w = new Date(y, m, 20).getDay();
+  return new Date(y, m, w === 6 ? 19 : w === 0 ? 21 : 20);
 }
-/* The menu lists the web reports, from the first one (the Dec 18, 2026 issue) on, newest first. Until that
+/* The menu lists the web reports, from the first one (the December 2026 issue) on, newest first. Until that
    first one is live, it lists just the report on screen. Months stack from here as each report is approved. */
 const WEB_FIRST = "2026-12-18";
 function periods(){
@@ -1708,10 +1708,10 @@ function nextReportDate(){
   const now = today();
   for (let y = now.getFullYear(), m = now.getMonth(), k = 0; k < 3; k++, m++) {
     if (m > 11) { m = 0; y++; }
-    const d = thirdFriday(y, m);
+    const d = issueDay(y, m);
     if (d > now || (+d === +now && !REPORTS[isoOf(d)])) return d;
   }
-  return thirdFriday(now.getFullYear(), now.getMonth() + 1);
+  return issueDay(now.getFullYear(), now.getMonth() + 1);
 }
 const STATE = { iso: LATEST };
 try {
@@ -1905,7 +1905,8 @@ function applyPhases(R, P){
 const DRAW_COLORS = ["#FFFFFF", "#A6D6F1", "#6BBCE9", "#D6E6F2"];
 function applyDraw(R, D){
   if (D.draw) {
-    R.draw = Object.assign({}, R.draw, D.draw);
+    // A draw from the workbook replaces the saved one's heading, note and period-only flag
+    R.draw = Object.assign({}, R.draw, { kicker: null, sourceNote: null, periodOnly: false }, D.draw);
     if (D.draw.items) R.draw.items = D.draw.items.map((x, i) => Object.assign({ color: DRAW_COLORS[i % DRAW_COLORS.length] }, x));
     if (D.draw.history && !D.draw.axis) delete R.draw.axis;
   }
@@ -1972,9 +1973,9 @@ function autoNotes(R){
     rows.forEach(r => { const o = was[r.key]; if (!o) return; r.p.forEach((v, j) => { if (v >= 100 && o.p[j] < 100) done.push(`${ph[j].toLowerCase()} in ${r.name}`); }); });
     if (done.length) out.push({ score: 60 + Math.min(done.length, 10), title: `${done.length} ${done.length === 1 ? "phase" : "phases"} finished since last month`, body: `Complete now: ${andList(done.slice(0, 5))}${done.length > 5 ? `, and ${done.length - 5} more` : ""}.` });
   }
-  if (R.draw && (!P || !P.draw || P.draw.number !== R.draw.number)) {
+  if (R.draw && !R.draw.periodOnly && (!P || !P.draw || P.draw.number !== R.draw.number)) {
     const tot = R.draw.items.reduce((t, x) => t + x.amount, 0);
-    out.push({ score: 55, title: `Draw ${R.draw.number} funded $${(tot / 1e6).toFixed(2)}M`, body: `${R.draw.source || "The draw"} for ${R.draw.month}, led by ${R.draw.items[0].label.toLowerCase()}.` });
+    out.push({ score: 55, title: `${R.draw.number ? `Draw ${R.draw.number}` : R.draw.kicker || "The draw"} funded $${(tot / 1e6).toFixed(2)}M`, body: `${R.draw.source || "The draw"} for ${R.draw.month}, led by ${R.draw.items[0].label.toLowerCase()}.` });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, 3).map(({ title, body }) => ({ title, body }));
 }
@@ -1987,7 +1988,7 @@ function updateChips(){
   $$("[data-feed]").forEach(el => {
     const k = el.dataset.feed; let txt = "";
     if (k === "procore") txt = `Procore, phases as of ${R.buildings.dataDate}${R.scheduleAsOf ? `, dates as of ${fmtShort(parseISO(R.scheduleAsOf))}` : ""}`;
-    else if (k === "draw") { const L = R.ledger; txt = L ? `Draw ${L.draw} workbook, ${fmtShort(parseISO(L.asOf))}${L.placeholder ? " (saved copy)" : ""}` : `Draw ${R.draw.number}, ${R.draw.month}`; }
+    else if (k === "draw") { const L = R.ledger; txt = L ? `${L.draw ? `Draw ${L.draw} workbook` : "Cost to complete"}, ${fmtShort(parseISO(L.asOf))}${L.placeholder ? " (saved copy)" : ""}` : `${R.draw.number ? `Draw ${R.draw.number}, ` : ""}${R.draw.month}`; }
     el.classList.toggle("is-live", !!R.approvedAt || isLive(STATE.iso));
     $("span", el).textContent = txt;
   });
@@ -2072,7 +2073,7 @@ function pdfDoc(R){
   const ctc = L ? (() => {
     const m = ledgerModel(L), chg = x => { const d = Math.round((+x.ctc || 0) - (+x.budget || 0)); return d ? `${d > 0 ? "+" : "−"}${usd(Math.abs(d))}` : "—"; };
     const cells = x => `<td class="num">${usd(x.budget)}</td><td class="num">${usd(x.ctc)}</td><td class="num">${chg(x)}</td><td class="num">${usd(x.jctd)}</td>`;
-    return sec(`Draw ${L.draw} cost to complete`, `
+    return sec(`${L.draw ? `Draw ${L.draw} cost` : "Cost"} to complete`, `
       <p class="doc-note">As of ${esc(fmtLong(parseISO(L.asOf)))}. Change is cost to complete less the approved budget.</p>
       <table class="dtab dtab--tight"><thead><tr><th>Line item</th><th class="num">Approved budget</th><th class="num">Cost to complete</th><th class="num">Change</th><th class="num">Job cost to date</th></tr></thead>
       ${m.secs.map(s => `<tbody><tr class="is-group"><td colspan="5">${esc(s.label)}</td></tr>${s.lines.map(l => `<tr><td>${esc(l.label)}</td>${cells(l)}</tr>`).join("")}<tr class="is-sub"><td>Subtotal ${esc(s.label.toLowerCase())}</td>${cells(s.t)}</tr></tbody>`).join("")}
@@ -2108,7 +2109,7 @@ function fillDocPhotos(){
   const R = CUR || REPORTS[STATE.iso];
   let list, label;
   if (run) { list = run.all.length ? run.all : run.shots; label = `DroneDeploy flight, ${fmtLong(run.date)}`; }
-  else { const F = R.sitePhotos || REPORTS[LATEST].sitePhotos; list = F.fallback.map(f => ({ src: f.src })); label = `DroneDeploy flight, ${fmtLong(parseISO(F.flown))}`; }
+  else { const F = R.sitePhotos || REPORTS[LATEST].sitePhotos; list = F.fallback.map(f => ({ src: f.src })); label = F.flown ? `DroneDeploy flight, ${fmtLong(parseISO(F.flown))}` : "Photos from the saved report"; }
   $$("[data-doc-photo]").forEach(img => { const s = list[+img.dataset.docPhoto % list.length], src = s && asset(s.src); if (src && img.getAttribute("src") !== src) img.src = src; });
   $$("[data-doc-flight]").forEach(el => { el.textContent = label; });
   DOC_PHOTOS = true;
@@ -2127,7 +2128,7 @@ function ctcPrint(R){
   return `
   <section class="section print-only" id="ctcPrint">
     <div class="wrap">
-      ${head("Construction draw & capital", `Draw ${L.draw} cost to complete`, `Approved budget, cost to complete and job cost to date by line, as of ${fmtLong(parseISO(L.asOf))}. Change is cost to complete less the approved budget.`)}
+      ${head("Construction draw & capital", `${L.draw ? `Draw ${L.draw} cost` : "Cost"} to complete`, `Approved budget, cost to complete and job cost to date by line, as of ${fmtLong(parseISO(L.asOf))}. Change is cost to complete less the approved budget.`)}
       <table class="ctp">
         <thead><tr><th scope="col">Line item</th><th scope="col">Approved budget</th><th scope="col">Cost to complete</th><th scope="col">Change</th><th scope="col">Job cost to date</th><th scope="col">Left to fund</th></tr></thead>
         ${m.secs.map(s => `<tbody><tr class="ctp__sec"><th colspan="6" scope="rowgroup">${esc(s.label)}</th></tr>
@@ -2188,11 +2189,11 @@ function ctcOpen(opener){
         ${s.lines.map(l => `<div class="ctc__r"><span class="ctc__l">${esc(l.label)}${bar(l)}</span>${nums(l)}</div>`).join("")}
       </div></div>
     </section>`).join("");
-  const wb = L.placeholder ? `Saved copy of the ${fmtShort(asOf)} cost to complete` : `Draw ${L.draw} workbook, ${fmtShort(asOf)}`;
+  const wb = L.placeholder ? `Saved copy of the ${fmtShort(asOf)} cost to complete` : `${L.draw ? `Draw ${L.draw} workbook` : "Cost-to-complete workbook"}, ${fmtShort(asOf)}`;
   dlg.innerHTML = `
   <div class="ctc__sheet">
     <header class="ctc__top">
-      <div class="ctc__k">Draw ${esc(L.draw)} workbook</div>
+      <div class="ctc__k">${L.draw ? `Draw ${esc(L.draw)} workbook` : "Cost-to-complete workbook"}</div>
       <h2 class="ctc__h" id="ctcTitle">Cost to complete</h2>
       <p class="ctc__meta">As of ${esc(fmtLong(asOf))}</p>
       <button type="button" class="ctc__x" data-ctc-close aria-label="Close"></button>
@@ -2224,7 +2225,7 @@ function ctcOpen(opener){
     rows.push(["", "Total costs", T.budget, T.ctc, T.jctd, Math.round((T.ctc - T.jctd) * 100) / 100]);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q).join(",")).join("\r\n")], { type: "text/csv" }));
-    a.download = `${PROJECT.name} Draw ${L.draw} cost to complete ${L.asOf}.csv`;
+    a.download = `${PROJECT.name} ${L.draw ? `Draw ${L.draw} ` : ""}cost to complete ${L.asOf}.csv`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
   });
   $("[data-ctc-close]", dlg).addEventListener("click", () => dlg.close());
@@ -2321,7 +2322,7 @@ function nav(){
           <span class="rp__lbl"><small>${({ draft: "Draft report", scheduled: "Scheduled report", live: REVIEW ? "Live report" : "Latest report" })[statusOf(STATE.iso)] || "Report"}</small><b>${esc(coversOf(STATE.iso))}</b></span><i class="rp__caret" aria-hidden="true"></i>
         </button>
         <div class="rp__menu" id="rpMenu" role="menu" aria-label="Monthly reports">
-          <div class="rp__head"><b>Monthly reports</b><span>Issued the third Friday of each month. Pick a month to see that report’s numbers.</span></div>
+          <div class="rp__head"><b>Monthly reports</b><span>Issued each month on the weekday closest to the 20th. Pick a month to see that report’s numbers.</span></div>
           ${items}
         </div>
       </div>
@@ -2502,10 +2503,10 @@ function capital(R){
   return `
   <section class="section section--panel" id="capital">
     <div class="wrap">
-      <div class="head-row">${head("Construction draw & capital", "Construction draw")}${feedChip("draw")}</div>
+      <div class="head-row">${head("Construction draw & capital", D.periodOnly ? "Capital to date" : "Construction draw")}${feedChip("draw")}</div>
       <div class="dr" data-r="up">
         <div class="dr__card">
-          <div class="dr__k">Draw ${D.number}, funded for ${esc(D.month)}</div>
+          <div class="dr__k">${D.kicker ? esc(D.kicker) : `Draw ${D.number}, funded for ${esc(D.month)}`}</div>
           <div class="dr__v" ${cnt("$" + (total / 1e6).toFixed(2) + "M")}>$${(total / 1e6).toFixed(2)}M</div>
           <p>${esc(D.source)}</p>
           <div class="dr__split" aria-hidden="true">${D.items.map((x, i) => `<i data-r="grow" style="--rd:${300 + i * 120}ms;--w:${(x.amount / total).toFixed(4)};background:${x.color}"></i>`).join("")}</div>
@@ -2520,7 +2521,7 @@ function capital(R){
           <div class="dh__x">${xl}</div>
           <p class="src-note" style="margin-top:6px">Each bar is one draw. Draw ${D.number} is the dark bar. Hover a bar for its amount.</p>` : `<h3 class="h3">Funding to date</h3>`}
           <dl class="dr__fund">${D.funding.map(f => `<div>${f.color ? `<i style="background:${f.color}"></i>` : "<i></i>"}<dt>${esc(f.label)}</dt><dd ${cnt(f.value)}>${esc(f.value)}</dd></div>`).join("")}</dl>
-          ${L ? `<button type="button" class="btn btn--blue" data-ctc aria-haspopup="dialog">Open the Draw ${esc(L.draw)} workbook</button>` : D.workbook ? `<a class="btn btn--blue" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open the Draw ${D.number} workbook</a>` : ""}
+          ${L ? `<button type="button" class="btn btn--blue" data-ctc aria-haspopup="dialog">Open the ${L.draw ? `Draw ${esc(L.draw)} workbook` : "cost-to-complete workbook"}</button>` : D.workbook ? `<a class="btn btn--blue" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open the Draw ${D.number} workbook</a>` : ""}
         </div>
       </div>
 
@@ -2533,7 +2534,7 @@ function capital(R){
           ${C.callouts.map(c => `<div class="call"><b ${cnt(c.value)}>${esc(c.value)}</b><span>${esc(c.label)}</span></div>`).join("")}
         </div>
       </div>
-      <p class="src-note" data-r="fade">Sources: cost to complete, ${esc(L ? fmtShort(parseISO(L.asOf)) : "Oct 31, 2026")}, and the ${esc(PROJECT.short)} draw summary and lender draws, closing through Draw ${D.number}.</p>
+      <p class="src-note" data-r="fade">${D.sourceNote ? esc(D.sourceNote) : `Sources: cost to complete, ${esc(L ? fmtShort(parseISO(L.asOf)) : "Oct 31, 2026")}, and the ${esc(PROJECT.short)} draw summary and lender draws, closing through Draw ${D.number}.`}</p>
     </div>
   </section>`;
 }
@@ -2899,7 +2900,7 @@ function footer(R){
       <div class="footer__cta">
         <div class="kicker">${esc(PROJECT.name)}</div>
         <h2>Next report <span>${esc(fmtLong(next))}</span></h2>
-        <p>Reports post on the third Friday of each month. Use the report menu at the top of the page to move between months.</p>
+        <p>Reports post each month on the weekday closest to the 20th. Use the report menu at the top of the page to move between months.</p>
         ${R ? `<button type="button" class="btn btn--line footer__pdf" data-pdf>Download this report as a PDF</button>` : ""}
       </div>
       ${src.length ? `<div class="src"><h3>Sources</h3><ul>${src.map(s => `<li>${esc(s)}</li>`).join("")}</ul></div>` : ""}
@@ -3030,8 +3031,8 @@ function droneApply(){
     label = `DroneDeploy flight, ${fmtShort(run.date)}`; cls = "is-live";
   } else if (DD.status !== "loading") {
     const F = R.sitePhotos || REPORTS[LATEST].sitePhotos;
-    shots = F.fallback.map(f => ({ src: f.src, caption: f.caption, date: parseISO(F.flown), live: false }));
-    all = shots; label = `DroneDeploy flight, ${fmtShort(parseISO(F.flown))} (saved copy)`; cls = "";
+    shots = F.fallback.map(f => ({ src: f.src, caption: f.caption, date: F.flown ? parseISO(F.flown) : null, live: false }));
+    all = shots; label = F.flown ? `DroneDeploy flight, ${fmtShort(parseISO(F.flown))} (saved copy)` : "Photos from the saved report"; cls = "";
   } else return;
   GAL.list = all;
   $$("[data-flight]").forEach(f => { f.className = `flight ${cls}`; $("span", f).textContent = label; });
