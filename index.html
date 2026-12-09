@@ -1871,7 +1871,8 @@ function applySchedule(R, s){
   const ahead = use.filter(x => parseISO(x.date) >= now && (/^buildings?\s+\d+$/i.test(x.label) || AMENITY.test(x.label))).sort((a, b) => a.date.localeCompare(b.date));
   const byDate = [];
   ahead.forEach(x => { const g = byDate.find(g => g.date === x.date); if (g) g.items.push(x); else byDate.push({ date: x.date, items: [x] }); });
-  if (byDate.length) R.upNext = byDate.slice(0, 3).map(g => ({ date: g.date, label: dateLabel(g.items) }));
+  // The Worker's three dates (Procore, topped up) stay as they are
+  if (byDate.length && !R.upNextFixed) R.upNext = byDate.slice(0, 3).map(g => ({ date: g.date, label: dateLabel(g.items) }));
 }
 function dateLabel(items){
   const ns = items.filter(x => /^building/i.test(x.label)).map(x => +x.label.match(/\d+/)[0]).sort((a, b) => a - b);
@@ -2042,7 +2043,7 @@ function pdfDoc(R){
   <dl class="doc-kpis">${(R.band || []).map(b => `<div><dd>${esc(b.value)}</dd><dt>${esc(b.label)}</dt></div>`).join("")}</dl>`;
 
   const month = sec("This month", `<ol class="doc-notes">${notes.map(n => `<li><b>${esc(n.title)}</b><span>${esc(n.body)}</span></li>`).join("")}</ol>`);
-  const next = (R.upNext || []).length ? sec("Coming up", `<table class="dtab"><thead><tr><th>Date</th><th>Milestone</th></tr></thead><tbody>${R.upNext.map(u => `<tr><td class="nowrap">${esc(fmtLong(parseISO(u.date)))}</td><td>${esc(u.label)}</td></tr>`).join("")}</tbody></table>`, "doc-avoid") : "";
+  const next = (R.upNext || []).length ? sec((R.upNext || []).every(u => u.done || parseISO(u.date) < parseISO(R._ref || isoOf(today()))) ? "Recently finished" : "Coming up", `<table class="dtab"><thead><tr><th>Date</th><th>Milestone</th></tr></thead><tbody>${R.upNext.map(u => `<tr><td class="nowrap">${esc(fmtLong(parseISO(u.date)))}</td><td>${esc(u.label)}</td></tr>`).join("")}</tbody></table>`, "doc-avoid") : "";
 
   // Construction
   const build = B ? sec("Construction by building", `
@@ -2346,9 +2347,10 @@ const head = (kicker, title, intro) => `
    ============================================================ */
 function month(R){
   const issued = issuedOf(STATE.iso), now = today();
-  const ups = (R.upNext || []).map(u => {
-    const d = parseISO(u.date), n = daysUntil(d);
-    const span = Math.max(1, (d - issued) / DAY), p = Math.min(1, Math.max(0, (now - issued) / DAY / span));
+  const upList = R.upNext || [], allDone = upList.length > 0 && upList.every(u => u.done || daysUntil(parseISO(u.date)) < 0);
+  const ups = upList.map(u => {
+    const d = parseISO(u.date), n = u.done ? Math.min(-1, daysUntil(d)) : daysUntil(d);
+    const span = Math.max(1, (d - issued) / DAY), p = u.done ? 1 : Math.min(1, Math.max(0, (now - issued) / DAY / span));
     const num = n > 0 ? `<div class="next__n" ${cnt(String(n))}>${n}<small>${n === 1 ? "day" : "days"}</small></div>`
               : `<div class="next__n">${n === 0 ? "Today" : CHECK.replace("<svg", '<svg style="width:40px;height:40px;fill:none;stroke:#6BBCE9;stroke-width:3"')}<small>${n === 0 ? "" : "Done"}</small></div>`;
     return `<li>${num}<div class="next__t"><b>${esc(u.label)}</b><span>${esc(fmtLong(d))}</span><span class="next__bar"><i data-r="grow" style="--p:${p.toFixed(3)}"></i></span></div></li>`;
@@ -2361,8 +2363,8 @@ function month(R){
         <div class="notes" data-stagger="up" data-step="120">
           ${(R.thisMonth && R.thisMonth.length ? R.thisMonth : autoNotes(R)).map(t => `<div class="note-item"><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p></div>`).join("")}
         </div>
-        ${ups ? `<aside class="next" data-r="up" ${rd(200)} aria-label="Coming up">
-          <div class="next__h"><h3>Coming up</h3><span>Counting from ${esc(now.toLocaleDateString("en-US", { month: "short", day: "numeric" }))}</span></div>
+        ${ups ? `<aside class="next" data-r="up" ${rd(200)} aria-label="${allDone ? "Recently finished" : "Coming up"}">
+          <div class="next__h"><h3>${allDone ? "Recently finished" : "Coming up"}</h3><span>${allDone ? "As of" : "Counting from"} ${esc(now.toLocaleDateString("en-US", { month: "short", day: "numeric" }))}</span></div>
           <ol>${ups}</ol>
         </aside>` : ""}
       </div>
