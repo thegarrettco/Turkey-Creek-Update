@@ -796,6 +796,12 @@ strong, b{ font-weight:500; }
 .dv__lab b{ color:var(--ink); font-weight:600; }
 .dv__lab--bg{ background:var(--page); padding:2px 6px; border-radius:3px; }
 .dv__lab--end{ font-family:var(--f-display); font-weight:700; font-size:20px; color:var(--blue); letter-spacing:.02em; }
+.dv__lab--2{ white-space:nowrap; line-height:1.25; }
+.dv__lab--2 .dv__sep{ display:none; }
+.dv__lab--2 .dv__meta{ display:block; color:var(--muted); font-size:13px; }
+.dv__lab--end .dv__meta{ font:inherit; color:inherit; }
+.dv__lab--end.dv__lab--2{ text-align:right; line-height:1; }
+.dv__lab--end.dv__lab--2 .dv__meta{ font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin-top:2px; }
 .dv.is-focus .dv__lab:not(.is-on){ opacity:.3; }
 /* Once the build-in has played, redraws on resize appear instantly */
 .dv.is-done .dv__dot, .dv.is-done .dv__dia{ animation:none; opacity:1; }
@@ -2110,6 +2116,8 @@ function fillDocPhotos(){
   let list, label;
   if (run) { list = run.all.length ? run.all : run.shots; label = `DroneDeploy flight, ${fmtLong(run.date)}`; }
   else { const F = R.sitePhotos || REPORTS[LATEST].sitePhotos; list = F.fallback.map(f => ({ src: f.src })); label = F.flown ? `DroneDeploy flight, ${fmtLong(parseISO(F.flown))}` : "Photos from the saved report"; }
+  // The cover photo first (an uploaded one if there is one), then the others
+  const H = heroShot(); if (H) list = [H].concat(list.filter(x => x.src !== H.src));
   $$("[data-doc-photo]").forEach(img => { const s = list[+img.dataset.docPhoto % list.length], src = s && asset(s.src); if (src && img.getAttribute("src") !== src) img.src = src; });
   $$("[data-doc-flight]").forEach(el => { el.textContent = label; });
   DOC_PHOTOS = true;
@@ -2587,9 +2595,12 @@ function drawDelivery(){
   const months = [];
   for (let d = new Date(t0); d <= t1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
   const narrow = W < 640;
+  // The chart can start mid-month: when its first tick is too close to the next to fit a label, the next one
+  // carries the year instead
+  const skip0 = months.length > 1 && X(months[1]) - X(months[0]) < (narrow ? 40 : 86), first = skip0 ? 1 : 0;
   const grid = months.map((d, i) => {
-    const x = X(d), lbl = !narrow && (i === 0 || d.getMonth() === 0) ? d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) : d.toLocaleDateString("en-US", { month: "short" });
-    const show = !narrow || i % 2 === 0;
+    const x = X(d), lbl = !narrow && (i === first || d.getMonth() === 0) ? d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) : d.toLocaleDateString("en-US", { month: "short" });
+    const show = !(i === 0 && skip0) && (!narrow || (i - first) % 2 === 0);
     return `<line x1="${x}" x2="${x}" y1="${pad.t - 10}" y2="${H - pad.b}"/>${show ? `<text x="${x}" y="${H - 10}" text-anchor="${i === 0 ? "start" : "middle"}" class="ax">${lbl}</text>` : ""}`;
   });
   let cum = 0, pts = [[X(t0), Y(0)]];
@@ -2613,15 +2624,53 @@ function drawDelivery(){
     <polygon class="dv__dia" points="${ax},${ay - 9} ${ax + 9},${ay} ${ax},${ay + 9} ${ax - 9},${ay}"/>
     <circle class="dv__hit" data-k="a" cx="${ax}" cy="${ay}" r="18"/>
     ${dots.map(d => `<circle class="dv__dot" cx="${d.x}" cy="${d.y}" r="7" style="--d:${700 + d.i * 420}ms"/><circle class="dv__hit" data-k="${d.i}" cx="${d.x}" cy="${d.y}" r="20"/>`).join("")}`;
-  const labs = dots.map(d => {
-    const left = d.i === 0;
-    const style = left ? `left:${d.x + 12}px;top:${d.y - 30}px` : `left:${d.x - 12}px;top:${d.y - 30}px;transform:translateX(-100%)`;
-    return `<div class="dv__lab" data-k="${d.i}" style="${style};--d:${900 + d.i * 420}ms"><b>${esc(d.s.label)}</b> · ${esc(d.s.when)} · ${d.s.homes}</div>`;
-  });
-  labs.push(`<div class="dv__lab dv__lab--bg" data-k="a" style="left:${pad.l}px;top:${ay - 38}px;--d:600ms"><b>${esc(V.amenity.label)}</b> · ${esc(V.amenity.when)}</div>`);
+  // Labels: each is measured, then placed in the first spot that stays clear of the step line, the dots and the
+  // labels already placed. Preferred: just above and to the left of its dot (that space is always above the line),
+  // then to the right, then on two lines, then a little higher.
+  const meta = s => `${esc(s.when)} · ${s.homes} homes`;
+  const labs = dots.map(d => `<div class="dv__lab" data-k="${d.i}" style="--d:${900 + d.i * 420}ms"><b>${esc(d.s.label)}</b><span class="dv__sep"> · </span><span class="dv__meta">${meta(d.s)}</span></div>`);
+  labs.push(`<div class="dv__lab dv__lab--bg" data-k="a" style="--d:600ms"><b>${esc(V.amenity.label)}</b><span class="dv__sep"> · </span><span class="dv__meta">${esc(V.amenity.when)}</span></div>`);
   const last = dots[dots.length - 1];
-  if (last) labs.push(`<div class="dv__lab dv__lab--end" style="left:${W}px;top:${last.y - 40}px;transform:translateX(-100%);--d:${900 + dots.length * 420}ms">${cum} homes</div>`);
-  $(".dv__labs", box).innerHTML = labs.join("");
+  if (last) labs.push(`<div class="dv__lab dv__lab--end" data-k="end" style="--d:${900 + dots.length * 420}ms">${cum}<span class="dv__sep"> </span><span class="dv__meta">homes</span></div>`);
+  const L = $(".dv__labs", box); L.innerHTML = labs.join("");
+  const R2 = (x1, y1, x2, y2) => ({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) });
+  const hit = (a, b) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+  const area2 = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+  // What a label mustn't cover: the line (a few pixels either side), the dots, the amenity diamond, "Today"
+  const busy = [];
+  for (let k = 1; k < pts.length; k++) { const [x1, y1] = pts[k - 1], [x2, y2] = pts[k]; busy.push(R2(x1 - 4, y1 - 4, x2 + 4, y2 + 4)); }
+  dots.forEach(d => busy.push(R2(d.x - 10, d.y - 10, d.x + 10, d.y + 10)));
+  busy.push(R2(ax - 12, ay - 12, ax + 12, ay + 12));
+  if (tx != null) busy.push(R2(tx - 2, pad.t - 30, tx + 56, pad.t - 10));
+  const place = (el, cands) => {
+    let best = null, bestCost = Infinity;
+    for (const c of cands) {
+      el.classList.toggle("dv__lab--2", !!c.two);
+      const w = el.offsetWidth, h = el.offsetHeight;
+      // Kept inside the chart: a label that would run off an edge slides back in (and is checked where it lands)
+      const x = Math.max(0, Math.min(W - w, c.side === "left" ? c.x - w : c.side === "center" ? c.x - w / 2 : c.x)), y = c.yBottom - h;
+      const r = R2(x, y, x + w, y + h);
+      const cost = busy.reduce((t, o) => t + area2(r, o), 0) * 50 + (y < 0 ? -y * 400 : 0) + (c.pen || 0);
+      if (cost < bestCost) { bestCost = cost; best = { c, r, x, y }; }
+      if (cost === 0) break;
+    }
+    el.classList.toggle("dv__lab--2", !!best.c.two);
+    el.style.left = `${best.x}px`; el.style.top = `${best.y}px`;
+    busy.push(R2(best.r.x1 - 6, best.r.y1 - 3, best.r.x2 + 6, best.r.y2 + 3));
+  };
+  const els = $$(".dv__lab", L), elOf = k => els.find(e => e.dataset.k === String(k));
+  dots.forEach(d => {
+    const cands = [];
+    for (const lift of [0, 26, 52, 78]) for (const two of [false, true]) {
+      const yb = d.y - 12 - lift, pen = lift * 400 + (two ? 300 : 0);
+      cands.push({ side: "left", x: d.x - 14, yBottom: yb, two, pen }, { side: "right", x: d.x + 14, yBottom: yb, two, pen: pen + 100 });
+    }
+    place(elOf(d.i), cands);
+  });
+  // The total at the end of the line: above it, or below it (on two lines) when the last label needs the room
+  if (last) place(elOf("end"), [{ side: "left", x: W, yBottom: last.y - 12 }, { side: "left", x: W, yBottom: last.y + 36, pen: 50 }, { side: "left", x: W, yBottom: last.y + 52, two: true, pen: 80 }]);
+  // The amenity sits by its diamond, just above the base line
+  place(elOf("a"), [false, true].flatMap(two => [{ side: "left", x: ax - 16, yBottom: ay - 8, two }, { side: "right", x: ax + 16, yBottom: ay - 8, two }, { side: "left", x: ax - 16, yBottom: ay - 34, two }, { side: "right", x: ax + 16, yBottom: ay - 34, two }]));
   // Hover a milestone (on the chart or in the cards below) to bring it forward
   const focus = k => {
     box.classList.toggle("is-focus", k != null);
@@ -2633,6 +2682,7 @@ function drawDelivery(){
 }
 function wireDelivery(R){
   DV_R = R; drawDelivery();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => drawDelivery());
   const box = $("#dv"); if (!box) return;
   if (REDUCED || !("IntersectionObserver" in window)) { box.classList.add("is-in"); return; }
   const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { box.classList.add("is-in"); io.disconnect(); setTimeout(() => box.classList.add("is-done"), 4200); } }, { threshold: .35 });
@@ -3036,9 +3086,12 @@ function droneApply(){
   } else return;
   GAL.list = all;
   $$("[data-flight]").forEach(f => { f.className = `flight ${cls}`; $("span", f).textContent = label; });
-  setHero(shots[0]);
+  // The cover: an image uploaded on the review page, else the flight's first photo (the one picked, if any).
+  // The site photos below are the next ones, never the cover.
+  const cover = heroShot() || shots[0], rest = shots.filter(x => x.src !== cover.src), pool = rest.length ? rest : shots;
+  setHero(cover);
   $$("#shots .shot").forEach((fig, i) => {
-    const s = shots[(i + 1) % shots.length] || shots[0], img = $("img", fig);
+    const s = pool[i % pool.length] || shots[0], img = $("img", fig);
     const at = all.findIndex(a => a.src === s.src) + 1;
     $("figcaption b", fig).textContent = s.live ? (at ? `Aerial ${at} of ${all.length}` : "Site aerial") : s.caption;
     $("figcaption span", fig).textContent = s.live ? `Flown ${fmtShort(s.date)}` : "";
@@ -3050,6 +3103,11 @@ function droneApply(){
     img.onerror = () => { if (s.live) { DD.bad.add(s.src); droneApply(); } };
     img.src = asset(s.src);
   });
+}
+/* An uploaded cover image for the report on screen (dropped if it can't be loaded) */
+function heroShot(){
+  const H = CUR && CUR.hero;
+  return H && H.src && !DD.bad.has(H.src) ? { src: H.src, live: false, uploaded: true, caption: "Garrett site" } : null;
 }
 function setHero(shot){
   const bg = $(".hero__bg"); if (!bg || !shot) return;
@@ -3063,7 +3121,7 @@ function setHero(shot){
     if (cur) setTimeout(() => cur.remove(), 1500);
     heroReady();
   };
-  img.onerror = () => { if (shot.live) { DD.bad.add(shot.src); droneApply(); } else heroReady(); };
+  img.onerror = () => { if (shot.live || shot.uploaded) { DD.bad.add(shot.src); droneApply(); } else heroReady(); };
   img.src = asset(shot.src);
 }
 
