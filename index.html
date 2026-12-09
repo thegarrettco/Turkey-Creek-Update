@@ -820,6 +820,8 @@ strong, b{ font-weight:500; }
 /* ---------- Neighborhood: the market story ---------- */
 .mk{ background-color:var(--slate); background-image:var(--tx-dots); background-size:22px 22px; color:rgba(255,255,255,.85); margin-top:96px; padding-bottom:96px; }
 .mk .head h2{ color:#fff; }
+.mk .head{ max-width:none; }
+.mk .head h2, .doc-headline{ white-space:nowrap; }
 .mk .kicker{ color:var(--sky); }
 .mk__stats{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); margin-top:8px; }
 .mk__stats > div{ padding:6px 24px 6px 0; display:flex; flex-direction:column; }
@@ -1847,7 +1849,15 @@ function applySchedule(R, s){
   if (R.delivery) {
     const homesOf = {};
     (B ? B.rows : []).forEach(r => { const ns = r.homes ? bldgNums(r.name) : []; ns.forEach(n => { homesOf[n] = r.homes / ns.length; }); });
-    const bl = Object.entries(byNum).map(([n, x]) => ({ n: +n, d: parseISO(x.date), homes: homesOf[n] || 0 })).sort((a, b) => a.d - b.d);
+    // Buildings with no count of their own: the saved chart's step totals (Buildings 6 & 4 · 108), then what's left of the property's homes
+    (R.delivery.steps || []).forEach(st => { const ns = bldgNums(String(st.label || "").replace(/^buildings?\s*/i, "")), open = ns.filter(n => homesOf[n] == null); if (!open.length || !st.homes) return; const left = st.homes - ns.filter(n => homesOf[n] != null).reduce((t, n) => t + homesOf[n], 0); if (left > 0) open.forEach(n => { homesOf[n] = left / open.length; }); });
+    const stepNums = [];
+    (R.delivery.steps || []).forEach(st => bldgNums(String(st.label || "").replace(/^buildings?\s*/i, "")).forEach(n => { if (!byNum[n] && st.date && !stepNums.some(x => x.n === n)) stepNums.push({ n, date: st.date }); }));
+    { const nums = Object.keys(byNum).map(Number).concat(stepNums.map(x => x.n)), miss = nums.filter(n => homesOf[n] == null), have = nums.reduce((t, n) => t + (homesOf[n] || 0), 0);
+      if (miss.length && PROJECT.homes > have) miss.forEach(n => { homesOf[n] = (PROJECT.homes - have) / miss.length; }); }
+    // Buildings the schedule doesn't list keep their date from the saved chart, so every home is counted
+    const bl = Object.entries(byNum).map(([n, x]) => ({ n: +n, d: parseISO(x.date), homes: homesOf[n] || 0 }))
+      .concat(stepNums.map(x => ({ n: x.n, d: parseISO(x.date), homes: homesOf[x.n] || 0 }))).sort((a, b) => a.d - b.d);
     const groups = [];
     bl.forEach(b => {
       const g = groups[groups.length - 1];
@@ -1861,7 +1871,8 @@ function applySchedule(R, s){
         return { label: `${ns.length === 1 ? "Building" : "Buildings"} ${andList(ns).replace(/ and (\d+)$/, " & $1")}`, when: monthSpan(g.first, g.last), homes: g.list.reduce((t, x) => t + x.homes, 0), date: isoOf(g.last) };
       });
       const lastD = groups[groups.length - 1].last;
-      if (parseISO(R.delivery.end) < lastD) R.delivery.end = isoOf(new Date(lastD.getFullYear(), lastD.getMonth() + 2, 0));
+      // Room after the last turnover for the running total: the chart runs at least through the end of the next month
+      { const minEnd = new Date(lastD.getFullYear(), lastD.getMonth() + 2, 0); if (parseISO(R.delivery.end) < minEnd) R.delivery.end = isoOf(minEnd); }
     }
     const club = amen.find(a => /club/i.test(a.label));
     if (club && R.delivery.amenity) { R.delivery.amenity.date = club.date; R.delivery.amenity.when = parseISO(club.date).toLocaleDateString("en-US", { month: "short", year: "numeric" }); }
@@ -2670,7 +2681,12 @@ function drawDelivery(){
     place(elOf(d.i), cands);
   });
   // The total at the end of the line: above it, or below it (on two lines) when the last label needs the room
-  if (last) place(elOf("end"), [{ side: "left", x: W, yBottom: last.y - 12 }, { side: "left", x: W, yBottom: last.y + 36, pen: 50 }, { side: "left", x: W, yBottom: last.y + 52, two: true, pen: 80 }]);
+  // When the last step sits near the right edge, it can also go just left of that step
+  if (last) {
+    const ld = dots[dots.length - 1], endCands = [{ side: "left", x: W, yBottom: last.y - 12 }, { side: "left", x: W, yBottom: last.y + 36, pen: 50 }, { side: "left", x: W, yBottom: last.y + 52, two: true, pen: 80 }];
+    if (ld && W - ld.x < 160) [[ld.y + 36, false, 120], [ld.y + 52, true, 150], [ld.y - 12, false, 200]].forEach(([yb, two, pen]) => endCands.push({ side: "left", x: ld.x - 14, yBottom: yb, two, pen }));
+    place(elOf("end"), endCands);
+  }
   // The amenity sits by its diamond, just above the base line
   place(elOf("a"), [false, true].flatMap(two => [{ side: "left", x: ax - 16, yBottom: ay - 8, two }, { side: "right", x: ax + 16, yBottom: ay - 8, two }, { side: "left", x: ax - 16, yBottom: ay - 34, two }, { side: "right", x: ax + 16, yBottom: ay - 34, two }]));
   // Hover a milestone (on the chart or in the cards below) to bring it forward
@@ -3360,6 +3376,24 @@ function wireScrollers(root){
 /* ============================================================
    RENDER
    ============================================================ */
+/* The market article's headline stays on one line: the type steps down until it fits */
+function fitOneLine(){
+  // Each market figure fits its column
+  document.querySelectorAll("#market .mk__stats b").forEach(b => {
+    b.style.fontSize = "";
+    const room = b.parentElement.clientWidth - parseFloat(getComputedStyle(b.parentElement).paddingLeft) - parseFloat(getComputedStyle(b.parentElement).paddingRight);
+    let size = parseFloat(getComputedStyle(b).fontSize);
+    while (b.scrollWidth > room + 1 && size > 22) { size -= 1; b.style.fontSize = size + "px"; }
+  });
+  document.querySelectorAll("#market .head h2, .doc-headline").forEach(h => {
+    h.style.fontSize = ""; h.style.whiteSpace = "";
+    let size = parseFloat(getComputedStyle(h).fontSize);
+    const min = h.classList.contains("doc-headline") ? 12 : 26;
+    while (h.scrollWidth > h.clientWidth + 1 && size > min) { size -= 1; h.style.fontSize = size + "px"; }
+    // A phone too narrow for one line at a readable size wraps at the normal size instead
+    if (h.scrollWidth > h.clientWidth + 1) { h.style.fontSize = ""; h.style.whiteSpace = "normal"; }
+  });
+}
 function render(){
   if (MAP.map) { MAP.map.remove(); MAP.map = null; MAP.line = MAP.dist = null; }
   const R = view(STATE.iso);
@@ -3368,7 +3402,7 @@ function render(){
   if (PRINT && R) {
     document.title = `${PROJECT.name} | ${R.period} Update`;
     $("#app").innerHTML = pdfDoc(R);
-    fillDocPhotos(); printReady();
+    fillDocPhotos(); fitOneLine(); printReady();
     return;
   }
   document.title = `${PROJECT.name} | ${R ? R.period + " Update" : fmtLong(parseISO(STATE.iso)) + " Report"}`;
@@ -3376,7 +3410,7 @@ function render(){
     ? month(R) + construction(R) + site() + capital(R) + ctcPrint(R) + delivery(R) + market(R) + comps(R)
     : empty()) + footer(R);
   wireNav(); wirePicker();
-  if (R) { wireConstruction(R); wireCapital(); wireDelivery(R); wireCompTable(R); wireCompLinks(); wireMap(R); }
+  if (R) { wireConstruction(R); wireCapital(); wireDelivery(R); wireCompTable(R); wireCompLinks(); wireMap(R); fitOneLine(); }
   $$("[data-go]").forEach(b => b.addEventListener("click", () => choose(b.dataset.go)));
   wireScrollers();
   initMotion();
@@ -3408,7 +3442,8 @@ function render(){
   document.addEventListener("click", e => { if (!e.target.closest(".rp")) PICKER.close(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") PICKER.close(); });
   addEventListener("scroll", onScroll, { passive: true });
-  let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawDelivery, 120); });
+  let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { drawDelivery(); fitOneLine(); }, 120); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitOneLine);
   cachedPublished();
   if (!REVIEW) { const q = new URLSearchParams(location.search).get("report"); STATE.iso = q && REPORTS[q] ? q : LATEST; }
   if (PRINT && PRINT.iso && REPORTS[PRINT.iso]) STATE.iso = PRINT.iso;
