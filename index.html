@@ -724,9 +724,8 @@ strong, b{ font-weight:500; }
 .dh__bar:focus-visible{ outline:2px solid var(--blue); outline-offset:2px; }
 .dh__bar i{ display:block; width:100%; flex:var(--f) 0 0; }
 .dh__bar i:last-child{ border-radius:2px 2px 0 0; }
-.seg-eq{ background:var(--sky); } .seg-loan{ background:var(--blue); } .seg-now{ background:var(--slate); }
-:root[data-theme="dark"] .seg-now{ background:#DCE4EA; }
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .seg-now{ background:#DCE4EA; } }
+.seg-eq{ background:var(--sky); } .seg-loan{ background:var(--blue); }
+.dh__now{ position:absolute; right:0; bottom:calc(100% + 6px); font-family:var(--f-display); font-weight:700; text-transform:uppercase; letter-spacing:.08em; font-size:12.5px; line-height:1; color:var(--ink); white-space:nowrap; pointer-events:none; background:var(--card); padding:4px 6px 3px; border-radius:3px; box-shadow:0 0 0 1px var(--line); }
 .dh__bar.is-broken::after{ content:""; position:absolute; left:-2px; right:-2px; top:12px; height:7px; background:var(--card); transform:skewY(-14deg); }
 .dh__cap{ position:absolute; left:0; bottom:calc(100% + 6px); font-size:12.5px; color:var(--ink); white-space:nowrap; font-weight:500; }
 .dh__x{ position:relative; height:22px; margin-right:46px; }
@@ -2511,10 +2510,16 @@ function capital(R){
     const shown = Math.min(v, max);
     const segs = [];
     if (h.eq) segs.push(`<i class="seg-eq" style="--f:${h.eq / v}"></i>`);
-    if (h.loan) segs.push(`<i class="${isNow ? "seg-now" : "seg-loan"}" style="--f:${h.loan / v}"></i>`);
+    if (h.loan) segs.push(`<i class="seg-loan" style="--f:${h.loan / v}"></i>`);
     const src = h.eq && h.loan ? "Equity and construction loan" : h.eq ? "Equity" : "Construction loan";
-    return `<button type="button" class="dh__bar${broken ? " is-broken" : ""}" data-r="rise" style="--rd:${120 + i * 60}ms;--h:${hgt.toFixed(4)}" data-tip="<b>Draw ${h.n}${h.n === 1 ? " at closing" : ""}</b>${esc(h.month)} · $${v.toFixed(2)}M<br>${src}" aria-label="Draw ${h.n}, ${esc(h.month)}, $${v.toFixed(2)} million, ${src}">${segs.join("")}${broken ? `<span class="dh__cap">$${v.toFixed(1)}M at closing</span>` : ""}</button>`;
+    return `<button type="button" class="dh__bar${broken ? " is-broken" : ""}" data-r="rise" style="--rd:${120 + i * 60}ms;--h:${hgt.toFixed(4)}" data-tip="<b>Draw ${h.n}${h.n === 1 ? " at closing" : ""}</b>${esc(h.month)} · $${v.toFixed(2)}M<br>${src}" aria-label="Draw ${h.n}, ${esc(h.month)}, $${v.toFixed(2)} million, ${src}">${segs.join("")}${broken ? `<span class="dh__cap">$${v.toFixed(1)}M at closing</span>` : isNow ? `<span class="dh__now">Draw ${h.n}</span>` : ""}</button>`;
   }).join("");
+  /* Legend swatches use the same classes as the bars, so they always match the chart */
+  const fundSwatch = f => {
+    if (hasH && /loan/i.test(f.label)) return `<i class="seg-loan"></i>`;
+    if (hasH && /equity/i.test(f.label)) return `<i class="seg-eq"></i>`;
+    return f.color ? `<i style="background:${f.color}"></i>` : "<i></i>";
+  };
   const n = (D.history || []).length;
   const xl = !hasH ? "" : Object.entries(D.axis || autoAxis(D.history)).map(([k, l]) => `<span style="left:${(+k === 1 ? 0 : +k === n ? 100 : (+k - .5) / n * 100).toFixed(2)}%">${esc(l)}</span>`).join("");
   const capRow = (r, tot) => {
@@ -2540,8 +2545,8 @@ function capital(R){
             <div class="dh__bars">${bars}</div>
           </div>
           <div class="dh__x">${xl}</div>
-          <p class="src-note" style="margin-top:6px">Each bar is one draw. Draw ${D.number} is the dark bar. Hover a bar for its amount.</p>` : `<h3 class="h3">Funding to date</h3>`}
-          <dl class="dr__fund">${D.funding.map(f => `<div>${f.color ? `<i style="background:${f.color}"></i>` : "<i></i>"}<dt>${esc(f.label)}</dt><dd ${cnt(f.value)}>${esc(f.value)}</dd></div>`).join("")}</dl>
+          <p class="src-note" style="margin-top:6px">Each bar is one draw, split by funding source. Hover a bar for its amount.</p>` : `<h3 class="h3">Funding to date</h3>`}
+          <dl class="dr__fund">${D.funding.map(f => `<div>${fundSwatch(f)}<dt>${esc(f.label)}</dt><dd ${cnt(f.value)}>${esc(f.value)}</dd></div>`).join("")}</dl>
           ${L ? `<button type="button" class="btn btn--blue" data-ctc aria-haspopup="dialog">Open the ${L.draw ? `Draw ${esc(L.draw)} workbook` : "cost-to-complete workbook"}</button>` : D.workbook ? `<a class="btn btn--blue" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open the Draw ${D.number} workbook</a>` : ""}
         </div>
       </div>
