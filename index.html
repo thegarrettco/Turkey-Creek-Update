@@ -810,6 +810,10 @@ strong, b{ font-weight:500; }
 .dvl{ list-style:none; margin:30px 0 0; padding:0; display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:12px; }
 .dvl li{ position:relative; background:var(--card); border-top:4px solid var(--blue); padding:16px 16px 14px; box-shadow:0 0 0 1px var(--line); cursor:default; transition:transform .3s cubic-bezier(.16,.84,.3,1), box-shadow .3s ease; }
 .dvl li.is-amen{ border-top-color:var(--sky); }
+.dvl li.is-lease{ border-top-color:var(--amber); }
+.dv__lease{ fill:var(--amber); stroke:var(--page); stroke-width:3; transform-box:fill-box; transform-origin:center; opacity:0; }
+.dv.is-in .dv__lease{ animation:pgPop .5s cubic-bezier(.34,1.5,.64,1) 1.9s both; }
+.dv__lab--lease b{ color:var(--amber); }
 .dvl li:hover, .dvl li.is-on{ transform:translateY(-3px); box-shadow:0 0 0 1px var(--line), 0 18px 30px -22px rgba(27,37,43,.45); }
 .dvl b{ display:block; font-family:var(--f-display); font-weight:700; font-size:34px; line-height:1; color:var(--ink); }
 .dvl b small{ font-size:14px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-left:4px; }
@@ -2065,7 +2069,7 @@ function pdfDoc(R){
     <table class="dtab"><thead><tr><th>Turnover</th><th>When</th><th class="num">Homes</th><th class="num">Delivered</th></tr></thead><tbody>
     ${R.delivery.amenity ? `<tr><td>${esc(R.delivery.amenity.label || "Amenities")}</td><td>${esc(R.delivery.amenity.when)}</td><td class="num">—</td><td class="num">—</td></tr>` : ""}
     ${R.delivery.steps.map(s => { cum += s.homes; return `<tr><td>${esc(s.label)}</td><td>${esc(s.when)}</td><td class="num">${s.homes}</td><td class="num">${cum} of ${PROJECT.homes}</td></tr>`; }).join("")}
-    </tbody></table>`, "doc-avoid") : "";
+    </tbody></table>${R.leasing && R.leasing.leased != null ? `<p class="doc-note"><b>${R.leasing.leased} homes leased</b>${R.leasing.pct != null ? `, ${Number(R.leasing.pct).toFixed(1)}% of ${R.leasing.rentable} rentable` : ""}. Source: Entrata, ${esc(fmtShort(parseISO(R.leasing.asOf)))}.</p>` : ""}`, "doc-avoid") : "";
 
   // Photos
   const photos = sec("From the site", `<p class="doc-note" data-doc-flight></p><div class="doc-photos">${[1, 2, 3, 4].map(i => `<figure><img data-doc-photo="${i}" alt="Aerial photo of the site"></figure>`).join("")}</div>`, "doc-break");
@@ -2592,13 +2596,16 @@ function delivery(R){
   let cum = 0;
   const cards = [`<li class="is-amen" data-k="a"><b>Amenity</b><span>${esc(V.amenity.label)}</span><em>${esc(V.amenity.when)}</em></li>`]
     .concat(V.steps.map((s, i) => { cum += s.homes; return `<li data-k="${i}"><b>${s.homes}<small>homes</small></b><span>${esc(s.label)}</span><em>${esc(s.when)} · ${cum} of ${PROJECT.homes} delivered</em></li>`; }));
+  // Homes leased, from Entrata (only reports that carry it)
+  const LS = R.leasing && R.leasing.leased != null ? R.leasing : null;
+  if (LS) cards.push(`<li class="is-lease" data-k="lease"><b>${LS.leased}<small>leased</small></b><span>Homes leased</span><em>${LS.pct != null ? `${Number(LS.pct).toFixed(1)}% of ${LS.rentable} rentable · ` : ""}Entrata, ${esc(fmtShort(parseISO(LS.asOf)))}</em></li>`);
   return `
   <section class="section" id="delivery">
     <div class="wrap">
       ${head("Construction draw & capital", "When homes come online", "Homes delivered, cumulative, by building turnover date.")}
       <div class="dv" id="dv" data-r="fade"><svg aria-hidden="true"></svg><div class="dv__labs"></div></div>
       <ol class="dvl" data-stagger="up" data-step="90" style="--n:${cards.length}">${cards.join("")}</ol>
-      <p class="src-note" data-r="fade">Source: Procore schedule, ${esc(R.scheduleAsOf ? fmtShort(parseISO(R.scheduleAsOf)) : (R.buildings && R.buildings.dataDate) || "")}. The amber line marks today.</p>
+      <p class="src-note" data-r="fade">Source: Procore schedule, ${esc(R.scheduleAsOf ? fmtShort(parseISO(R.scheduleAsOf)) : (R.buildings && R.buildings.dataDate) || "")}. The amber line marks today${LS ? `; the amber dot on it is homes leased, from Entrata, ${esc(fmtShort(parseISO(LS.asOf)))}` : ""}.</p>
     </div>
   </section>`;
 }
@@ -2633,6 +2640,7 @@ function drawDelivery(){
   const area = line + ` L${X(t1).toFixed(1)} ${Y(0).toFixed(1)} Z`;
   const ax = X(parseISO(V.amenity.date)), ay = Y(0);
   const now = today(); const tx = now >= t0 && now <= t1 ? X(now) : null;
+  const LS = DV_R.leasing && DV_R.leasing.leased != null ? DV_R.leasing : null, ly = LS && tx != null ? Y(Math.min(LS.leased, total)) : null;
   $("svg", box).innerHTML = `
     <g class="dv__grid">${grid.join("")}</g>
     <line class="dv__base" x1="${pad.l}" x2="${W - pad.r}" y1="${Y(0)}" y2="${Y(0)}"/>
@@ -2641,7 +2649,8 @@ function drawDelivery(){
     ${tx != null ? `<g class="dv__today"><line x1="${tx}" x2="${tx}" y1="${pad.t - 26}" y2="${H - pad.b}"/><text x="${tx + 6}" y="${pad.t - 16}">Today</text></g>` : ""}
     <polygon class="dv__dia" points="${ax},${ay - 9} ${ax + 9},${ay} ${ax},${ay + 9} ${ax - 9},${ay}"/>
     <circle class="dv__hit" data-k="a" cx="${ax}" cy="${ay}" r="18"/>
-    ${dots.map(d => `<circle class="dv__dot" cx="${d.x}" cy="${d.y}" r="7" style="--d:${700 + d.i * 420}ms"/><circle class="dv__hit" data-k="${d.i}" cx="${d.x}" cy="${d.y}" r="20"/>`).join("")}`;
+    ${dots.map(d => `<circle class="dv__dot" cx="${d.x}" cy="${d.y}" r="7" style="--d:${700 + d.i * 420}ms"/><circle class="dv__hit" data-k="${d.i}" cx="${d.x}" cy="${d.y}" r="20"/>`).join("")}
+    ${ly != null ? `<circle class="dv__lease" cx="${tx}" cy="${ly}" r="7"/><circle class="dv__hit" data-k="lease" cx="${tx}" cy="${ly}" r="20"/>` : ""}`;
   // Labels: each is measured, then placed in the first spot that stays clear of the step line, the dots and the
   // labels already placed. Preferred: just above and to the left of its dot (that space is always above the line),
   // then to the right, then on two lines, then a little higher.
@@ -2649,6 +2658,7 @@ function drawDelivery(){
   const labs = dots.map(d => `<div class="dv__lab" data-k="${d.i}" style="--d:${900 + d.i * 420}ms"><b>${esc(d.s.label)}</b><span class="dv__sep"> · </span><span class="dv__meta">${meta(d.s)}</span></div>`);
   labs.push(`<div class="dv__lab dv__lab--bg" data-k="a" style="--d:600ms"><b>${esc(V.amenity.label)}</b><span class="dv__sep"> · </span><span class="dv__meta">${esc(V.amenity.when)}</span></div>`);
   const last = dots[dots.length - 1];
+  if (ly != null) labs.push(`<div class="dv__lab dv__lab--lease dv__lab--bg" data-k="lease" style="--d:2000ms"><b>${LS.leased} leased</b><span class="dv__sep"> · </span><span class="dv__meta">Entrata, ${esc(fmtShort(parseISO(LS.asOf)))}</span></div>`);
   if (last) labs.push(`<div class="dv__lab dv__lab--end" data-k="end" style="--d:${900 + dots.length * 420}ms">${cum}<span class="dv__sep"> </span><span class="dv__meta">homes</span></div>`);
   const L = $(".dv__labs", box); L.innerHTML = labs.join("");
   const R2 = (x1, y1, x2, y2) => ({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) });
@@ -2660,6 +2670,7 @@ function drawDelivery(){
   dots.forEach(d => busy.push(R2(d.x - 10, d.y - 10, d.x + 10, d.y + 10)));
   busy.push(R2(ax - 12, ay - 12, ax + 12, ay + 12));
   if (tx != null) busy.push(R2(tx - 2, pad.t - 30, tx + 56, pad.t - 10));
+  if (ly != null) busy.push(R2(tx - 10, ly - 10, tx + 10, ly + 10));
   const place = (el, cands) => {
     let best = null, bestCost = Infinity;
     for (const c of cands) {
@@ -2692,6 +2703,8 @@ function drawDelivery(){
     if (ld && W - ld.x < 160) [[ld.y + 36, false, 120], [ld.y + 52, true, 150], [ld.y - 12, false, 200]].forEach(([yb, two, pen]) => endCands.push({ side: "left", x: ld.x - 14, yBottom: yb, two, pen }));
     place(elOf("end"), endCands);
   }
+  // Homes leased sits beside its dot on the Today line
+  if (ly != null) place(elOf("lease"), [false, true].flatMap(two => [{ side: "right", x: tx + 14, yBottom: ly + 10, two }, { side: "left", x: tx - 14, yBottom: ly + 10, two, pen: 40 }, { side: "right", x: tx + 14, yBottom: ly + 34, two, pen: 80 }, { side: "left", x: tx - 14, yBottom: ly + 34, two, pen: 120 }, { side: "right", x: tx + 14, yBottom: ly - 12, two, pen: 160 }]));
   // The amenity sits by its diamond, just above the base line
   place(elOf("a"), [false, true].flatMap(two => [{ side: "left", x: ax - 16, yBottom: ay - 8, two }, { side: "right", x: ax + 16, yBottom: ay - 8, two }, { side: "left", x: ax - 16, yBottom: ay - 34, two }, { side: "right", x: ax + 16, yBottom: ay - 34, two }]));
   // Hover a milestone (on the chart or in the cards below) to bring it forward
